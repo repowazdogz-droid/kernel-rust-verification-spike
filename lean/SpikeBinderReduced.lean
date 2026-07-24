@@ -21,8 +21,16 @@ namespace spike_binder_reduced
     Source: '/rustc/library/core/src/mem/mod.rs', lines 373:0-373:34
     Name pattern: [core::mem::size_of]
     Visibility: public -/
+-- HAND-APPLIED PATCH (not produced by Aeneas). See the identical note in
+-- SpikeBinderRemodel.lean and PLAN.md §2–§4.
+opaque rustSizeOf (T : Type) : Std.Usize
+
 @[rust_fun "core::mem::size_of"]
-axiom core.mem.size_of (T : Type) : Result Std.Usize
+def core.mem.size_of (T : Type) : Result Std.Usize := ok (rustSizeOf T)
+
+/-- `size_of` is total: it always returns a value, never `fail`. -/
+theorem core.mem.size_of_total (T : Type) : ∃ n, core.mem.size_of T = ok n :=
+  ⟨_, rfl⟩
 
 /-- [core::option::{impl core::ops::try_trait::Try for core::option::Option<T>}::branch]:
     Source: '/rustc/library/core/src/option.rs', lines 2779:4-2779:64

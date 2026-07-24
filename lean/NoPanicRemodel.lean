@@ -205,4 +205,35 @@ theorem parse_one_no_panic
      all_goals (try (casesm core.result.Result _ _));
      all_goals (try split))
 
+/- =====================================================================
+   Unconditional versions.
+
+   `core.mem.size_of` is now a total definition rather than an opaque axiom
+   (see the note at its declaration in SpikeBinderRemodel.lean and PLAN.md),
+   so `core.mem.size_of_total` discharges the `hsz` hypothesis outright and
+   these theorems hold with no assumptions at all.
+   ===================================================================== -/
+
+theorem type_to_size_no_panic_uncond (type_ : Std.U32) :
+    ∃ r, type_to_size type_ = ok r :=
+  type_to_size_no_panic core.mem.size_of_total type_
+
+theorem size_no_panic_uncond (self : BinderObjectBytes) :
+    ∃ v, self.size = ok v :=
+  size_no_panic core.mem.size_of_total self
+
+/-- The maintainer's target property, unconditionally: for every byte input,
+    `parse_one` returns `ok` — it never panics. -/
+theorem parse_one_no_panic_uncond (bytes : Slice Std.U8) :
+    ∃ r, parse_one bytes = ok r :=
+  parse_one_no_panic core.mem.size_of_total bytes
+
+/- Axiom audit. Each of these must list only the standard Lean axioms
+   (`propext`, `Classical.choice`, `Quot.sound`) — in particular no
+   `spike_binder_remodel.core.mem.size_of` and no `sorryAx`. -/
+#print axioms type_to_size_no_panic_uncond
+#print axioms size_no_panic_uncond
+#print axioms parse_one_no_panic_uncond
+#print axioms parse_one_no_panic
+
 end NoPanicRemodel
