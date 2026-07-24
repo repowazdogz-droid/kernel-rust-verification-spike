@@ -66,19 +66,11 @@ theorem is_aligned_panics_on_zero (value : Std.Usize) :
     *modulo* the assumption that `size_of` itself never panics. The invalid-tag
     arm (`ok none`) needs no assumption. -/
 
-theorem type_to_size_no_panic
-    (hsz : ∀ T, ∃ n, core.mem.size_of T = ok n)
-    (type_ : Std.U32) :
+theorem type_to_size_no_panic (type_ : Std.U32) :
     ∃ r, type_to_size type_ = ok r := by
+  -- With the RustSized instances every arm computes; no size_of hypothesis.
   unfold type_to_size
-  split
-  all_goals
-    first
-    | exact ⟨none, rfl⟩
-    | (obtain ⟨n, hn⟩ := hsz _
-       rw [hn]
-       simp only [bind_tc_ok]
-       exact ⟨some n, rfl⟩)
+  split <;> exact ⟨_, rfl⟩
 
 /-! ## 4. `ptr_align value` — round `value` up to a `usize` boundary.
 

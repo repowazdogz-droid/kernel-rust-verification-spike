@@ -23,14 +23,15 @@ namespace spike_binder_reduced
     Visibility: public -/
 -- HAND-APPLIED PATCH (not produced by Aeneas). See the identical note in
 -- SpikeBinderRemodel.lean and PLAN.md §2–§4.
-opaque rustSizeOf (T : Type) : Std.Usize
+class RustSized (T : Type) where
+  size : Std.Usize
 
 @[rust_fun "core::mem::size_of"]
-def core.mem.size_of (T : Type) : Result Std.Usize := ok (rustSizeOf T)
+def core.mem.size_of (T : Type) [inst : RustSized T] : Result Std.Usize :=
+  ok inst.size
 
-/-- `size_of` is total: it always returns a value, never `fail`. -/
-theorem core.mem.size_of_total (T : Type) : ∃ n, core.mem.size_of T = ok n :=
-  ⟨_, rfl⟩
+theorem core.mem.size_of_total (T : Type) [RustSized T] :
+    ∃ n, core.mem.size_of T = ok n := ⟨_, rfl⟩
 
 /-- [core::option::{impl core::ops::try_trait::Try for core::option::Option<T>}::branch]:
     Source: '/rustc/library/core/src/option.rs', lines 2779:4-2779:64
@@ -303,6 +304,13 @@ def uapi.binder_fd_array_object.Insts.CoreMarkerCopy : core.marker.Copy
     Source: 'src/lib.rs', lines 81:0-81:47
     Visibility: public -/
 @[global_simps, irreducible] def BINDER_TYPE_BINDER : Std.U32 := 1935813253#u32
+
+-- SPIKE: per-type size instances (kernel UAPI layout, 64-bit target).
+instance : RustSized uapi.flat_binder_object := ⟨24#usize⟩
+instance : RustSized uapi.binder_fd_object := ⟨24#usize⟩
+instance : RustSized uapi.binder_buffer_object := ⟨40#usize⟩
+instance : RustSized uapi.binder_fd_array_object := ⟨32#usize⟩
+instance : RustSized Std.Usize := ⟨8#usize⟩
 
 /-- [spike_binder_reduced::BINDER_TYPE_WEAK_BINDER]
     Source: 'src/lib.rs', lines 82:0-82:52

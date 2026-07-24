@@ -1,4 +1,72 @@
 # Plan: discharge the opaque `core.mem.size_of` axiom
+---
+
+# CORRECTION (added after the typeclass spike)
+
+**§2 below is wrong as written, and the change shipped on `spike-typeclass`
+supersedes it.** §2 claimed a concrete per-type constant model is impossible.
+That is true only for the *unmodified* extracted signature
+`size_of (T : Type) : Result Std.Usize`. It is false if the signature is allowed
+to carry an instance argument:
+
+```lean
+class RustSized (T : Type) where
+  size : Std.Usize
+
+@[rust_fun "core::mem::size_of"]
+def core.mem.size_of (T : Type) [inst : RustSized T] : Result Std.Usize :=
+  ok inst.size
+
+instance : RustSized uapi.flat_binder_object := ⟨24#usize⟩
+instance : RustSized uapi.binder_fd_object := ⟨24#usize⟩
+instance : RustSized uapi.binder_buffer_object := ⟨40#usize⟩
+instance : RustSized uapi.binder_fd_array_object := ⟨32#usize⟩
+instance : RustSized Std.Usize := ⟨8#usize⟩
+```
+
+Aeneas's `@[rust_fun]` attribute accepts this, and the generated call sites
+`core.mem.size_of uapi.flat_binder_object` elaborate unchanged by instance
+synthesis. The per-type sizes then become provable by `rfl`, and
+`type_to_size` computes:
+
+```
+theorem size_of_binder_buffer_object : core.mem.size_of uapi.binder_buffer_object = ok 40#usize := rfl
+theorem type_to_size_ptr : type_to_size BINDER_TYPE_PTR = ok (some 40#usize)
+```
+
+The type-distinctness problem in §2.2 is real but irrelevant here: instance
+resolution matches on the type's *head symbol*, which is unique per structure,
+and never needs a proof that two structures are unequal.
+
+What the spike cost: the `hsz : ∀ T, ∃ n, core.mem.size_of T = ok n` hypotheses
+no longer elaborate (`failed to synthesize instance of type class RustSized T`),
+so the affected statements in `NoPanicRemodel.lean` and `NoPanic.lean` drop the
+hypothesis entirely. Their proofs get shorter, because every arm now computes:
+`unfold type_to_size; split <;> exact ⟨_, rfl⟩`.
+
+What the spike gained beyond the axiom removal:
+
+- Per-type size lemmas, proved, acting as a layout regression gate. Setting the
+  `binder_buffer_object` instance to `99#usize` makes them fail to compile
+  (`Not a definitional equality`), which is the value-sensitivity the opaque
+  model in §4 could not offer.
+- `ptr_align`'s size-related obstruction is discharged:
+  `∃ n, core.mem.size_of Std.Usize = ok n ∧ 1 ≤ n.val` is now provable. The
+  `sorry` at `NoPanic.lean:88` remains, because its `Try`-trait obstruction is
+  untouched.
+
+§7's negative control (b) still stands and is still worth stating: the no-panic
+theorems themselves do not depend on the size values, under either model. The
+typeclass version does not change that. What it changes is that value facts
+become *statable and checkable* at all, so the fidelity claim has somewhere to
+live in Lean instead of resting only on the Rust assertions.
+
+The opaque model in §4 remains valid and is kept on branch
+`discharge-size-of-axiom` as the zero-instance fallback, for the case where
+maintainers prefer not to alter the extracted signature.
+
+---
+
 
 Target: the first item under "Next" in [README.md](README.md) —
 

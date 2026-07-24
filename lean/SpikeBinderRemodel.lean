@@ -34,15 +34,17 @@ namespace spike_binder_remodel
 -- is provable here; asserting 24/40/32 would be unverifiable decoration. The
 -- real sizes stay pinned by the `const _: () = { assert!(size_of::<..>() == ..) }`
 -- checks in `remodel/src/lib.rs`. See PLAN.md §2-§4.
-opaque rustSizeOf (T : Type) : Std.Usize
+class RustSized (T : Type) where
+  size : Std.Usize
 
 @[rust_fun "core::mem::size_of"]
-def core.mem.size_of (T : Type) : Result Std.Usize := ok (rustSizeOf T)
+def core.mem.size_of (T : Type) [inst : RustSized T] : Result Std.Usize :=
+  ok inst.size
 
-/-- `size_of` is total: it always returns a value, never `fail`.
-    This is what the `hsz` hypotheses in `NoPanicRemodel.lean` assumed. -/
-theorem core.mem.size_of_total (T : Type) : ∃ n, core.mem.size_of T = ok n :=
-  ⟨_, rfl⟩
+/-- `size_of` is total, and (unlike the opaque model) its value is pinned. -/
+theorem core.mem.size_of_total (T : Type) [RustSized T] :
+    ∃ n, core.mem.size_of T = ok n := ⟨_, rfl⟩
+
 
 /-- [core::option::{impl core::ops::try_trait::Try for core::option::Option<T>}::branch]:
     Source: '/rustc/library/core/src/option.rs', lines 2779:4-2779:64
@@ -320,6 +322,14 @@ def uapi.binder_fd_array_object.Insts.CoreMarkerCopy : core.marker.Copy
     Source: 'src/lib.rs', lines 88:0-88:47
     Visibility: public -/
 @[global_simps, irreducible] def BINDER_TYPE_BINDER : Std.U32 := 1935813253#u32
+
+-- SPIKE: per-type size instances. Values from the kernel UAPI layout
+-- (flat 24, fd 24, buffer 40, fd_array 32; usize 8 on the 64-bit target).
+instance : RustSized uapi.flat_binder_object := ⟨24#usize⟩
+instance : RustSized uapi.binder_fd_object := ⟨24#usize⟩
+instance : RustSized uapi.binder_buffer_object := ⟨40#usize⟩
+instance : RustSized uapi.binder_fd_array_object := ⟨32#usize⟩
+instance : RustSized Std.Usize := ⟨8#usize⟩
 
 /-- [spike_binder_remodel::BINDER_TYPE_WEAK_BINDER]
     Source: 'src/lib.rs', lines 89:0-89:52

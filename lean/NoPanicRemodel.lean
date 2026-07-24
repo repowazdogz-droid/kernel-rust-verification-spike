@@ -40,18 +40,12 @@ theorem is_aligned_panics_on_zero (value : Std.Usize) :
   simp [is_aligned, HMod.hMod, UScalar.rem]
 
 theorem type_to_size_no_panic
-    (hsz : ∀ T, ∃ n, core.mem.size_of T = ok n)
     (type_ : Std.U32) :
     ∃ r, type_to_size type_ = ok r := by
+  -- With the RustSized instances, every arm of `type_to_size` computes, so each
+  -- goal closes by `rfl` with no size_of hypothesis at all.
   unfold type_to_size
-  split
-  all_goals
-    first
-    | exact ⟨none, rfl⟩
-    | (obtain ⟨n, hn⟩ := hsz _
-       rw [hn]
-       simp only [bind_tc_ok]
-       exact ⟨some n, rfl⟩)
+  split <;> exact ⟨_, rfl⟩
 
 /- =====================================================================
    Accessors (the REMODEL of `as_ref`): each reads fixed literal offsets
@@ -134,10 +128,10 @@ theorem fdao_parent_offset_no_panic (self : BinderObjectBytes) : ∃ v, self.fda
    ===================================================================== -/
 
 theorem size_no_panic
-    (hsz : ∀ T, ∃ n, core.mem.size_of T = ok n) (self : BinderObjectBytes) :
+(self : BinderObjectBytes) :
     ∃ v, self.size = ok v := by
   obtain ⟨t, ht⟩ := hdr_type_no_panic self
-  obtain ⟨o, ho⟩ := type_to_size_no_panic hsz t
+  obtain ⟨o, ho⟩ := type_to_size_no_panic t
   simp only [BinderObjectBytes.size, ht, bind_tc_ok, ho]
   cases o <;> exact ⟨_, rfl⟩
 
@@ -152,13 +146,13 @@ theorem hdr_type_spec (self : BinderObjectBytes) : self.hdr_type ⦃ fun _ => Tr
 
 @[local step]
 theorem type_to_size_spec (t : Std.U32)
-    (hsz : ∀ T, ∃ n, core.mem.size_of T = ok n) : type_to_size t ⦃ fun _ => True ⦄ :=
-  exists_imp_spec (by obtain ⟨v, hv⟩ := type_to_size_no_panic hsz t; exact ⟨v, hv, trivial⟩)
+: type_to_size t ⦃ fun _ => True ⦄ :=
+  exists_imp_spec (by obtain ⟨v, hv⟩ := type_to_size_no_panic t; exact ⟨v, hv, trivial⟩)
 
 @[local step]
 theorem size_spec (self : BinderObjectBytes)
-    (hsz : ∀ T, ∃ n, core.mem.size_of T = ok n) : self.size ⦃ fun _ => True ⦄ :=
-  exists_imp_spec (by obtain ⟨v, hv⟩ := size_no_panic hsz self; exact ⟨v, hv, trivial⟩)
+: self.size ⦃ fun _ => True ⦄ :=
+  exists_imp_spec (by obtain ⟨v, hv⟩ := size_no_panic self; exact ⟨v, hv, trivial⟩)
 
 /- =====================================================================
    The target: parse_one never panics.
@@ -174,7 +168,7 @@ theorem size_spec (self : BinderObjectBytes)
 
 set_option maxHeartbeats 4000000 in
 theorem parse_one_no_panic
-    (hsz : ∀ T, ∃ n, core.mem.size_of T = ok n) (bytes : Slice Std.U8) :
+(bytes : Slice Std.U8) :
     ∃ r, parse_one bytes = ok r := by
   refine noPanic_of_spec ?_
   unfold parse_one BinderObjectBytes.read_from BinderObjectBytes.read_from_inner
@@ -216,17 +210,17 @@ theorem parse_one_no_panic
 
 theorem type_to_size_no_panic_uncond (type_ : Std.U32) :
     ∃ r, type_to_size type_ = ok r :=
-  type_to_size_no_panic core.mem.size_of_total type_
+  type_to_size_no_panic type_
 
 theorem size_no_panic_uncond (self : BinderObjectBytes) :
     ∃ v, self.size = ok v :=
-  size_no_panic core.mem.size_of_total self
+  size_no_panic self
 
 /-- The maintainer's target property, unconditionally: for every byte input,
     `parse_one` returns `ok` — it never panics. -/
 theorem parse_one_no_panic_uncond (bytes : Slice Std.U8) :
     ∃ r, parse_one bytes = ok r :=
-  parse_one_no_panic core.mem.size_of_total bytes
+  parse_one_no_panic bytes
 
 /- Axiom audit. Each of these must list only the standard Lean axioms
    (`propext`, `Classical.choice`, `Quot.sound`) — in particular no
@@ -235,5 +229,35 @@ theorem parse_one_no_panic_uncond (bytes : Slice Std.U8) :
 #print axioms size_no_panic_uncond
 #print axioms parse_one_no_panic_uncond
 #print axioms parse_one_no_panic
+
+/- =====================================================================
+   Layout fidelity gate.
+
+   These pin the per-type sizes the extraction relies on. They are proved by
+   `rfl` against the `RustSized` instances, and they FAIL to compile if an
+   instance is edited to a wrong value, so they are a regression guard on the
+   layout model rather than documentation. The values match the Rust
+   `const _: () = { assert!(size_of::<..>() == ..) }` checks in
+   `remodel/src/lib.rs`, and the kernel UAPI header they came from.
+   ===================================================================== -/
+
+theorem size_of_flat_binder_object :
+    core.mem.size_of uapi.flat_binder_object = ok 24#usize := rfl
+theorem size_of_binder_fd_object :
+    core.mem.size_of uapi.binder_fd_object = ok 24#usize := rfl
+theorem size_of_binder_buffer_object :
+    core.mem.size_of uapi.binder_buffer_object = ok 40#usize := rfl
+theorem size_of_binder_fd_array_object :
+    core.mem.size_of uapi.binder_fd_array_object = ok 32#usize := rfl
+theorem size_of_usize :
+    core.mem.size_of Std.Usize = ok 8#usize := rfl
+
+/-- `type_to_size` now computes the true object size for a real tag. -/
+theorem type_to_size_ptr :
+    type_to_size BINDER_TYPE_PTR = ok (some 40#usize) := by
+  unfold type_to_size BINDER_TYPE_PTR; rfl
+
+#print axioms size_of_binder_buffer_object
+#print axioms type_to_size_ptr
 
 end NoPanicRemodel
